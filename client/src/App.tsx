@@ -288,7 +288,7 @@ export function App() {
   };
 
   const setLetter = useCallback((letter: string) => {
-    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
+    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'DUELO' && match.dueloTurnPlayerId !== match.me) || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
     const next = [...draftRef.current.padEnd(5, ' ')];
     const index = Math.min(activeTile, 4);
     next[index] = letter.toLocaleUpperCase('pt-BR');
@@ -299,7 +299,7 @@ export function App() {
   }, [activeTile, match]);
 
   const backspace = useCallback(() => {
-    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
+    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'DUELO' && match.dueloTurnPlayerId !== match.me) || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
     const next = [...draftRef.current.padEnd(5, ' ')];
     const selected = Math.min(activeTile, 4);
     let index = selected;
@@ -314,7 +314,7 @@ export function App() {
   }, [activeTile, match]);
 
   const submitGuess = useCallback(() => {
-    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
+    if (!match || match.phase !== 'playing' || match.players.find((p) => p.id === match.me)?.status !== 'playing' || (match.gameMode === 'DUELO' && match.dueloTurnPlayerId !== match.me) || (match.gameMode === 'SEQUENCIA' && (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.solved || (match.sequenceProgress?.[match.players.find((p) => p.id === match.me)?.wordIndex ?? 0]?.attempts ?? 0) >= match.guessLimit))) return;
     if ([...draftRef.current].length !== 5) { showNotice('Preencha as cinco letras.'); return; }
     socket.emit('guess:submit', { word: draftRef.current });
   }, [match, socket]);
@@ -515,10 +515,10 @@ export function App() {
         </div>}
       </section>;
       })}</div>
-      {canGuess ? <section className={`keyboard ${match.gameMode === 'DUETO' ? 'keyboard-dueto' : boardCount === 4 ? 'keyboard-quarteto' : ''}`} aria-label="Teclado virtual">{LETTER_ROWS.map((row, ri) => <div className="key-row" key={row}>{[...row].map((letter) => {
+      {(canGuess || match.gameMode === 'DUELO' && canPlay) ? <section className={`keyboard ${match.gameMode === 'DUETO' ? 'keyboard-dueto' : boardCount === 4 ? 'keyboard-quarteto' : ''} ${!canGuess ? 'keyboard-disabled' : ''}`} aria-label="Teclado virtual" aria-disabled={!canGuess}>{LETTER_ROWS.map((row, ri) => <div className="key-row" key={row}>{[...row].map((letter) => {
         if (sequentialQuarteto) {
           const status = (keyStatuses as Map<string, TileStatus>).get(letter);
-          return <button key={letter} className={`key ${status ? `key-${status}` : ''}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
+          return <button key={letter} disabled={!canGuess} className={`key ${status ? `key-${status}` : ''}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
         }
         if (match.gameMode === 'DUETO' || match.gameMode === 'QUARTETO' || sequentialQuarteto) {
           const statuses = keyStatuses as Map<string, TileStatus>[];
@@ -528,11 +528,11 @@ export function App() {
           });
           const segmentNames = boardCount === 4 ? ['top-left', 'top-right', 'bottom-left', 'bottom-right'] : ['left', 'right'];
           const segmentClassNames = segmentClasses.map((status, index) => `key-${segmentNames[index]}-${status}`).join(' ');
-          return <button key={letter} className={`key key-split key-split-${boardCount} ${segmentClassNames}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
+          return <button key={letter} disabled={!canGuess} className={`key key-split key-split-${boardCount} ${segmentClassNames}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
         }
         const status = (keyStatuses as Map<string, TileStatus>).get(letter);
-        return <button key={letter} className={`key ${status ? `key-${status}` : ''}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
-      })}{ri === 1 && <button className="key key-action key-delete" aria-label="Apagar" onClick={() => { vibrateForVirtualKey(); backspace(); }}>⌫</button>}{ri === 2 && <button className="key key-action" onClick={() => { vibrateForVirtualKey(); submitGuess(); }}>↵</button>}</div>)}</section> : <div className="board-spacer"/>}
+        return <button key={letter} disabled={!canGuess} className={`key ${status ? `key-${status}` : ''}`} onClick={() => { vibrateForVirtualKey(); setLetter(letter); }}>{letter}</button>;
+      })}{ri === 1 && <button disabled={!canGuess} className="key key-action key-delete" aria-label="Apagar" onClick={() => { vibrateForVirtualKey(); backspace(); }}>⌫</button>}{ri === 2 && <button disabled={!canGuess} className="key key-action" onClick={() => { vibrateForVirtualKey(); submitGuess(); }}>↵</button>}</div>)}</section> : <div className="board-spacer"/>}
       <div className="board-caption">{match.gameMode === 'DUELO' && !finished ? dueloMyTurn ? 'SUA VEZ — FAÇA UMA TENTATIVA' : `VEZ DE ${match.players.find((player) => player.id === match.dueloTurnPlayerId)?.name ?? 'OUTRO JOGADOR'}` : match.gameMode === 'BATTLE_ROYALE' && !finished ? me?.status === 'won' ? 'VOCÊ RESOLVEU — AGUARDE A RODADA TERMINAR' : 'RESOLVA ANTES DOS OUTROS PARA SOBREVIVER' : sequentialQuarteto && !finished ? `${quartetoRevealedBoards} DE 4 PALAVRAS REVELADAS${solvedBoards[quartetoActiveBoard] ? ' · ESTA PALAVRA JÁ FOI RESOLVIDA' : ''}` : match.gameMode === 'SEQUENCIA' && !finished ? `${me?.wordsSolved ?? 0} DE ${match.sequenceLength} PALAVRAS RESOLVIDAS${selectedWordState?.solved ? ' · ESTA PALAVRA JÁ FOI RESOLVIDA' : (selectedWordState?.attempts ?? 0) >= guessLimit ? ' · LIMITE DE TENTATIVAS ATINGIDO' : ''}` : finished ? `A palavra era ${match.solutions?.join(' · ') ?? match.solution}` : canPlay ? boardCount > 1 && solvedBoards.some(Boolean) ? 'PALAVRAS RESOLVIDAS FICAM BLOQUEADAS — CONTINUE NAS OUTRAS' : 'TOQUE EM UMA CASA PARA ESCOLHER ONDE DIGITAR' : 'SUA PARTIDA FOI CONCLUÍDA'}</div>
       </section>
       <aside className={`players-panel ${finished ? 'results-panel' : ''}`}>
