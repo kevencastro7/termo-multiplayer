@@ -419,7 +419,7 @@ export function App() {
       </button>
     </div>
     {roomSettingsOpen && <section className="room-settings" id="room-settings" aria-label="Configurações da sala">
-      <label className="room-setting"><span>Modo de jogo</span><select value={gameMode} onChange={(event) => { const mode = event.target.value as GameMode; setGameMode(mode); setDurationMinutes(modeDefaultDuration[mode]); }}><option value="BATTLE_ROYALE">BATTLE ROYALE (3+ jogadores)</option><option value="DUELO">DUELO (2 jogadores)</option><option value="TERMO">TERMO</option><option value="DUETO">DUETO</option><option value="QUARTETO">QUARTETO</option><option value="QUARTETO_SEQUENCIAL">QUARTETO SEQUENCIAL</option><option value="SEQUENCIA">SEQUÊNCIA</option></select></label>
+      <label className="room-setting"><span>Modo de jogo</span><select value={gameMode} onChange={(event) => { const mode = event.target.value as GameMode; setGameMode(mode); setDurationMinutes(modeDefaultDuration[mode]); }}><option value="BATTLE_ROYALE">BATTLE ROYALE (2+ jogadores)</option><option value="DUELO">DUELO (2 jogadores)</option><option value="TERMO">TERMO</option><option value="DUETO">DUETO</option><option value="QUARTETO">QUARTETO</option><option value="QUARTETO_SEQUENCIAL">QUARTETO SEQUENCIAL</option><option value="SEQUENCIA">SEQUÊNCIA</option></select></label>
       {gameMode === 'DUELO' && <label className="room-setting"><span>Tempo por jogada</span><select value={dueloTurnSeconds} onChange={(event) => setDueloTurnSeconds(Number(event.target.value))}>{turnTimeOptions.map((seconds) => <option key={seconds} value={seconds}>{seconds} segundos</option>)}</select></label>}
       {gameMode !== 'DUELO' && <label className="room-setting"><span>Tempo da rodada</span><select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}>{Array.from({ length: 10 }, (_, index) => index + 1).map((minutes) => <option key={minutes} value={minutes}>{minutes} {minutes === 1 ? 'minuto' : 'minutos'}</option>)}</select></label>}
       {gameMode === 'SEQUENCIA' && <label className="room-setting sequence-setting"><span>Palavras na sequência</span><select value={sequenceLength} onChange={(event) => setSequenceLength(Number(event.target.value))}>{Array.from({ length: 9 }, (_, index) => index + 2).map((count) => <option key={count} value={count}>{count} palavras</option>)}</select></label>}
@@ -453,7 +453,7 @@ export function App() {
         <div className="lobby-settings">
           {isHost ? <>
             <label className="room-setting"><span>Modo de jogo</span><select value={match.gameMode} onChange={(event) => { const mode = event.target.value as GameMode; updateRoomSettings(mode, modeDefaultDuration[mode]); }}>
-              <option value="BATTLE_ROYALE">BATTLE ROYALE (3+ jogadores)</option><option value="DUELO">DUELO (2 jogadores)</option><option value="TERMO">TERMO</option><option value="DUETO">DUETO</option><option value="QUARTETO">QUARTETO</option><option value="QUARTETO_SEQUENCIAL">QUARTETO SEQUENCIAL</option><option value="SEQUENCIA">SEQUÊNCIA</option>
+              <option value="BATTLE_ROYALE">BATTLE ROYALE (2+ jogadores)</option><option value="DUELO">DUELO (2 jogadores)</option><option value="TERMO">TERMO</option><option value="DUETO">DUETO</option><option value="QUARTETO">QUARTETO</option><option value="QUARTETO_SEQUENCIAL">QUARTETO SEQUENCIAL</option><option value="SEQUENCIA">SEQUÊNCIA</option>
             </select></label>
             {match.gameMode === 'DUELO' && <label className="room-setting"><span>Tempo por jogada</span><select value={match.dueloTurnSeconds} onChange={(event) => updateRoomSettings(match.gameMode, match.durationMinutes, match.sequenceLength, Number(event.target.value))}>{turnTimeOptions.map((seconds) => <option key={seconds} value={seconds}>{seconds} segundos</option>)}</select></label>}
             {match.gameMode !== 'DUELO' && <label className="room-setting"><span>Tempo da rodada</span><select value={match.durationMinutes} onChange={(event) => updateRoomSettings(match.gameMode, Number(event.target.value))}>{Array.from({ length: 10 }, (_, index) => { const minutes = index + 1; return <option key={minutes} value={minutes}>{minutes} {minutes === 1 ? 'minuto' : 'minutos'}</option>; })}</select></label>}
@@ -462,7 +462,7 @@ export function App() {
         </div>
         <h2>Na sala <span>{match.players.length}</span></h2>
         <div className="player-list">{match.players.map((player, index) => <div className="player-row" key={player.id}><span className={`avatar avatar-${index % 5}`}>{player.name.slice(0, 1).toUpperCase()}</span><span>{player.name}{player.id === match.me && <small> · você</small>}</span>{player.isHost && <span className="host-tag">ANFITRIÃO</span>}</div>)}</div>
-        {match.gameMode === 'BATTLE_ROYALE' && match.players.length < 3 && <p className="intro">BATTLE ROYALE precisa de pelo menos 3 jogadores para começar.</p>}
+        {match.gameMode === 'BATTLE_ROYALE' && match.players.length < 2 && <p className="intro">BATTLE ROYALE precisa de pelo menos 2 jogadores para começar.</p>}
         {winsLeaderboard}{isHost && <button className="primary-button start-button" onClick={() => socket.emit('match:start')}>Começar rodada <span>↗</span></button>}
       </section>
       {notice && <div className="toast" role="status">{notice}</div>}

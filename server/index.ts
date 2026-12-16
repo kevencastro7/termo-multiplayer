@@ -353,7 +353,7 @@ io.on('connection', (socket) => {
     if (!room || room.phase !== 'lobby') return;
     const playerId = [...room.players.values()].find((player) => player.socketId === socket.id)?.id;
     if (room.hostId !== playerId) return socket.emit('match:error', 'Somente o anfitrião pode iniciar a partida.');
-    if (room.gameMode === 'BATTLE_ROYALE' && room.players.size < 3) return socket.emit('match:error', `BATTLE ROYALE precisa de pelo menos 3 jogadores. Atualmente há ${room.players.size}.`);
+    if (room.gameMode === 'BATTLE_ROYALE' && room.players.size < 2) return socket.emit('match:error', `BATTLE ROYALE precisa de pelo menos 2 jogadores. Atualmente há ${room.players.size}.`);
     if (room.gameMode === 'DUELO' && room.players.size !== 2) return socket.emit('match:error', `DUELO precisa de exatamente 2 jogadores para começar. Atualmente há ${room.players.size}.`);
     room.battleRound = 0; room.battlePlacements.clear(); room.battleUsedWords.clear(); room.battleWords = [];
     room.solutions = room.gameMode === 'SEQUENCIA' ? [] : [WordService.getRandomWord()];
