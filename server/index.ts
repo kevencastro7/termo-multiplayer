@@ -128,7 +128,29 @@ function startDueloTurn(room: Room, playerId: string): void {
   room.endsAt = Date.now() + room.dueloTurnSeconds * 1000;
   room.timer = setTimeout(() => {
     if (room.phase !== 'playing' || room.gameMode !== 'DUELO') return;
-    const nextPlayerId = [...room.players.keys()].find((id) => id !== room.dueloTurnPlayerId);
+    const player = room.players.get(room.dueloTurnPlayerId!);
+    if (!player || player.status !== 'playing') return finish(room);
+    const excludedWords = new Set([
+      WordService.normalizeWord(room.solution),
+      ...player.guesses.map((guess) => WordService.normalizeWord(guess.word)),
+    ]);
+    const randomGuess = WordService.getRandomGuessExcluding(excludedWords)
+      ?? WordService.getRandomGuessExcluding(new Set([WordService.normalizeWord(room.solution)]));
+    if (randomGuess) {
+      player.guesses.push({ word: randomGuess, result: WordService.score(randomGuess, room.solution), revealedWord: randomGuess });
+      player.attempts++;
+      for (const participant of room.players.values()) {
+        if (participant.id === player.id) continue;
+        participant.guesses = player.guesses.map((entry) => ({ ...entry }));
+        participant.attempts = player.attempts;
+      }
+    }
+    if (player.attempts >= guessLimitFor(room.gameMode)) {
+      for (const participant of room.players.values()) participant.status = 'lost';
+      finish(room);
+      return;
+    }
+    const nextPlayerId = [...room.players.keys()].find((id) => id !== player.id);
     if (!nextPlayerId) return finish(room);
     startDueloTurn(room, nextPlayerId);
     broadcast(room);
@@ -229,7 +251,9 @@ function finish(room: Room): void {
     if (player.status === 'won') return player.attempts === leader.attempts && player.elapsedMs === leader.elapsedMs;
     return room.gameMode === 'TERMO' || solvedBoardCount(player, boardCount) === solvedBoardCount(leader, boardCount);
   };
-  room.roundWinnerIds = leader ? ranked.filter(sameRankAsLeader).map((player) => player.id) : [];
+  room.roundWinnerIds = room.gameMode === 'DUELO' && !ranked.some((player) => player.status === 'won')
+    ? []
+    : leader ? ranked.filter(sameRankAsLeader).map((player) => player.id) : [];
   for (const player of ranked) {
     if (!room.roundWinnerIds.includes(player.id)) continue;
     player.wins++;

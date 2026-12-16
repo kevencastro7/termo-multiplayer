@@ -76,6 +76,12 @@ export class WordService {
     if (!available.length) return undefined;
     return available[Math.floor(Math.random() * available.length)];
   }
+  static getRandomGuessExcluding(excludedWords: ReadonlySet<string>): string | undefined {
+    if (!this.targetWords) throw new Error('WordService has not been initialized.');
+    const available = this.targetWords.filter((word) => !excludedWords.has(this.normalizeWord(word)));
+    if (!available.length) return undefined;
+    return available[Math.floor(Math.random() * available.length)];
+  }
   static score(guess: string, solution: string): ('correct' | 'present' | 'absent')[] {
     const g = [...this.normalizeWord(guess)];
     const s = [...this.normalizeWord(solution)];
