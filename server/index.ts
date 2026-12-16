@@ -425,7 +425,8 @@ io.on('connection', (socket) => {
     if (room.gameMode === 'BATTLE_ROYALE') {
       if (player.battleOutOfGuesses) return;
       if (player.guesses.some((pastGuess) => WordService.normalizeWord(pastGuess.word) === WordService.normalizeWord(guess))) return socket.emit('match:error', 'Você já tentou essa palavra. Escolha outra.');
-      player.guesses.push({ word: guess, result: WordService.score(guess, room.solution), revealedWord: WordService.getCanonicalWord(guess) ?? guess });
+      const canonicalGuess = WordService.getCanonicalWord(guess) ?? guess;
+      player.guesses.push({ word: canonicalGuess, result: WordService.score(guess, room.solution), revealedWord: canonicalGuess });
       player.attempts++;
       if (WordService.normalizeWord(guess) === WordService.normalizeWord(room.solution)) { player.status = 'won'; player.elapsedMs = Date.now() - (room.endsAt! - room.durationMinutes * 60 * 1000); }
       else if (player.attempts >= guessLimitFor(room.gameMode)) player.battleOutOfGuesses = true;
