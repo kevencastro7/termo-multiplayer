@@ -1,16 +1,16 @@
 export type TileStatus = 'correct' | 'present' | 'absent';
-export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 'SEQUENCIA' | 'DUELO' | 'BATTLE_ROYALE' | 'BATTLE_ROYALE_RACE' | (string & {});
+export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 'SEQUENCIA' | 'DUELO' | 'BATTLE_ROYALE' | 'BATTLE_ROYALE_RACE' | 'MARATONA' | (string & {});
 export interface GuessView { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord?: string }
 export interface BattleWordView { word: string; round: number; skipped: boolean; solvedBy?: string }
 export interface BattleSpectatorPlayerView { playerId: string; guesses: Array<Pick<GuessView, 'word' | 'result'>> }
 export interface PublicPlayer {
   id: string; name: string; attempts: number; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string;
   isHost: boolean; rank?: number; wins: number; returnedToLobby?: boolean;
-  guessesUsed?: number; sequenceGuessesUsed?: number; elapsedMs?: number; wordsSolved?: number; wordIndex?: number; wordCount?: number;
+  guessesUsed?: number; sequenceGuessesUsed?: number; elapsedMs?: number; wordsSolved?: number; overtimeFinalist?: boolean; wordIndex?: number; wordCount?: number;
 }
 export interface MatchView {
   code: string; phase: 'lobby' | 'playing' | 'finished'; players: PublicPlayer[];
-  gameMode: GameMode; durationMinutes: number; battleRound?: number; countdownEndsAt?: number | null; countdownRemainingMs?: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds?: number; raceTarget?: number;
+  gameMode: GameMode; durationMinutes: number; battleRound?: number; countdownEndsAt?: number | null; countdownRemainingMs?: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds?: number; raceTarget?: number; overtime?: boolean;
   dueloTurnPlayerId?: string;
   roundWinnerId?: string;
   roundWinnerIds?: string[];

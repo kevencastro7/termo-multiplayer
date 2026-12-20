@@ -24,8 +24,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { 
 
 interface Guess { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord: string }
 interface SequenceWordState { guesses: Guess[]; attempts: number; solved: boolean }
-interface Player { id: string; name: string; socketId: string | null; resumeToken: string; disconnectTimer?: NodeJS.Timeout; attempts: number; guesses: Guess[]; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string; battleOutOfGuesses?: boolean; elapsedMs?: number; wins: number; returnedToLobby: boolean; wordsSolved: number; wordIndex: number; quartetoWordIndex: number; sequenceStartedAt?: number; sequenceElapsedMs?: number; currentSolution?: string; sequenceWords: string[]; sequenceProgress: SequenceWordState[] }
-interface Room { code: string; hostId: string; solution: string; solutions: string[]; players: Map<string, Player>; phase: 'lobby' | 'playing' | 'finished'; gameMode: GameMode; durationMinutes: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds: number; raceTarget: number; endsAt: number | null; dueloTurnPlayerId?: string; roundWinnerId?: string; roundWinnerIds?: string[]; battleRound: number; battlePlacements: Map<string, number>; battleUsedWords: Set<string>; battleWords: BattleWordView[]; countdownEndsAt?: number | null; timer?: NodeJS.Timeout }
+interface Player { id: string; name: string; socketId: string | null; resumeToken: string; disconnectTimer?: NodeJS.Timeout; attempts: number; guesses: Guess[]; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string; battleOutOfGuesses?: boolean; elapsedMs?: number; wins: number; returnedToLobby: boolean; wordsSolved: number; overtimeFinalist?: boolean; wordIndex: number; quartetoWordIndex: number; sequenceStartedAt?: number; sequenceElapsedMs?: number; currentSolution?: string; sequenceWords: string[]; sequenceProgress: SequenceWordState[] }
+interface Room { code: string; hostId: string; solution: string; solutions: string[]; players: Map<string, Player>; phase: 'lobby' | 'playing' | 'finished'; gameMode: GameMode; durationMinutes: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds: number; raceTarget: number; overtime: boolean; endsAt: number | null; dueloTurnPlayerId?: string; roundWinnerId?: string; roundWinnerIds?: string[]; battleRound: number; battlePlacements: Map<string, number>; battleUsedWords: Set<string>; battleWords: BattleWordView[]; countdownEndsAt?: number | null; timer?: NodeJS.Timeout }
 const rooms = new Map<string, Room>();
 const socketRoom = new Map<string, string>();
 const RECONNECT_GRACE_MS = 2 * 60 * 1000;
@@ -42,7 +42,7 @@ function code(): string {
 }
 function publicPlayer(player: Player, reveal = false, roundStartedAt?: number): PublicPlayer {
   return { id: player.id, name: player.name, attempts: player.attempts, status: player.status, eliminationRound: player.eliminationRound, eliminationWord: player.eliminationWord, wins: player.wins, returnedToLobby: player.returnedToLobby,
-    wordsSolved: player.wordsSolved, wordIndex: player.wordIndex,
+    wordsSolved: player.wordsSolved, overtimeFinalist: player.overtimeFinalist, wordIndex: player.wordIndex,
     isHost: false,
     ...(player.status === 'won' || (reveal && player.status !== 'playing') ? { guessesUsed: player.attempts, elapsedMs: player.elapsedMs ?? (roundStartedAt ? Date.now() - roundStartedAt : undefined) } : {}) };
 }
@@ -63,7 +63,7 @@ function state(room: Room, playerId: string): MatchView {
   const guessLimit = guessLimitFor(room.gameMode);
   const boardCount = room.gameMode === 'QUARTETO' || room.gameMode === 'QUARTETO_SEQUENCIAL' ? 4 : room.gameMode === 'DUETO' ? 2 : 1;
   const rankedPlayers = [...room.players.values()].filter((participant) => participant.status !== 'waiting').sort((a, b) => {
-    if (room.gameMode === 'BATTLE_ROYALE_RACE') return b.wordsSolved - a.wordsSolved || a.name.localeCompare(b.name);
+    if (room.gameMode === 'BATTLE_ROYALE_RACE' || room.gameMode === 'MARATONA') return b.wordsSolved - a.wordsSolved || a.name.localeCompare(b.name);
     if (room.gameMode === 'BATTLE_ROYALE') {
       if (!reveal) {
         const aEliminated = a.status === 'lost';
@@ -93,7 +93,7 @@ function state(room: Room, playerId: string): MatchView {
     let previousRank = 0;
     rankedPlayers.forEach((participant, index) => {
       const tied = previous !== undefined && (() => {
-        if (room.gameMode === 'BATTLE_ROYALE_RACE') return participant.wordsSolved === previous!.wordsSolved;
+        if (room.gameMode === 'BATTLE_ROYALE_RACE' || room.gameMode === 'MARATONA') return participant.wordsSolved === previous!.wordsSolved;
         if (room.gameMode === 'BATTLE_ROYALE') return room.battlePlacements.get(participant.id) === room.battlePlacements.get(previous!.id);
         if (room.gameMode === 'SEQUENCIA') {
           if (participant.wordsSolved !== previous!.wordsSolved) return false;
@@ -101,7 +101,7 @@ function state(room: Room, playerId: string): MatchView {
           if (participant.status !== 'won' && previous!.status !== 'won') return sequenceGuessesUsed(participant) === sequenceGuessesUsed(previous!);
           return false;
         }
-        if (room.gameMode === 'BATTLE_ROYALE_RACE') return participant.wordsSolved === previous!.wordsSolved;
+        if (room.gameMode === 'BATTLE_ROYALE_RACE' || room.gameMode === 'MARATONA') return participant.wordsSolved === previous!.wordsSolved;
         if (participant.status === 'won' && previous!.status === 'won') return participant.attempts === previous!.attempts && participant.elapsedMs === previous!.elapsedMs;
         if (participant.status !== 'won' && previous!.status !== 'won') return room.gameMode === 'TERMO' || solvedBoardCount(participant, boardCount) === solvedBoardCount(previous!, boardCount);
         return false;
@@ -115,9 +115,9 @@ function state(room: Room, playerId: string): MatchView {
   const ranking = reveal ? rankedPlayers.map((participant) => ({ ...publicPlayer(participant, true, roundStartedAt), ...(room.gameMode === 'SEQUENCIA' ? { sequenceGuessesUsed: sequenceGuessesUsed(participant), elapsedMs: participant.sequenceElapsedMs } : room.gameMode === 'QUARTETO_SEQUENCIAL' ? { wordsSolved: participant.wordsSolved } : room.gameMode === 'DUETO' || room.gameMode === 'QUARTETO' ? { wordsSolved: solvedBoardCount(participant, boardCount) } : {}), isHost: participant.id === room.hostId, rank: finalRanks.get(participant.id)! })) : undefined;
   const winsRanking = [...room.players.values()].map((participant) => ({ ...publicPlayer(participant), isHost: participant.id === room.hostId })).sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name));
   return {
-    code: room.code, phase: room.phase, gameMode: room.gameMode, durationMinutes: room.durationMinutes, battleRound: room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE' ? room.battleRound : undefined, countdownEndsAt: room.countdownEndsAt ?? null, countdownRemainingMs: room.countdownEndsAt == null ? 0 : Math.max(0, room.countdownEndsAt - Date.now()), sequenceLength: room.sequenceLength, dueloTurnSeconds: room.dueloTurnSeconds, raceTimeSeconds: room.raceTimeSeconds, raceTarget: room.raceTarget, dueloTurnPlayerId: room.gameMode === 'DUELO' ? room.dueloTurnPlayerId : undefined, roundWinnerId: reveal ? room.roundWinnerId : undefined, roundWinnerIds: reveal ? room.roundWinnerIds : undefined, quartetoRevealedBoards: room.gameMode === 'QUARTETO_SEQUENCIAL' ? (reveal ? 4 : Math.min(4, player.quartetoWordIndex + 1)) : undefined, guessLimit,
+    code: room.code, phase: room.phase, gameMode: room.gameMode, durationMinutes: room.durationMinutes, battleRound: room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE' ? room.battleRound : undefined, countdownEndsAt: room.countdownEndsAt ?? null, countdownRemainingMs: room.countdownEndsAt == null ? 0 : Math.max(0, room.countdownEndsAt - Date.now()), sequenceLength: room.sequenceLength, dueloTurnSeconds: room.dueloTurnSeconds, raceTimeSeconds: room.raceTimeSeconds, raceTarget: room.raceTarget, overtime: room.overtime, dueloTurnPlayerId: room.gameMode === 'DUELO' ? room.dueloTurnPlayerId : undefined, roundWinnerId: reveal ? room.roundWinnerId : undefined, roundWinnerIds: reveal ? room.roundWinnerIds : undefined, quartetoRevealedBoards: room.gameMode === 'QUARTETO_SEQUENCIAL' ? (reveal ? 4 : Math.min(4, player.quartetoWordIndex + 1)) : undefined, guessLimit,
     players: [...rankedPlayers, ...[...room.players.values()].filter((participant) => participant.status === 'waiting')].map((participant) => ({ ...publicPlayer(participant, reveal, roundStartedAt), isHost: participant.id === room.hostId, ...(reveal ? { rank: finalRanks.get(participant.id) } : room.gameMode === 'BATTLE_ROYALE_RACE' ? { rank: rankedPlayers.filter((candidate) => candidate.wordsSolved > participant.wordsSolved).length + 1 } : participant.status === 'won' ? { rank: rankedPlayers.filter((candidate) => candidate.status === 'won').findIndex((candidate) => candidate.id === participant.id) + 1 } : {}) })),
-    guesses: player.guesses.map((g) => ({ ...g, results: g.results?.map((result) => result ? [...result] : null) })), ...(room.gameMode === 'BATTLE_ROYALE' ? { battleSpectatorPlayers: [...room.players.values()].filter((participant) => participant.id !== playerId && participant.status !== 'lost' && participant.status !== 'waiting').map((participant) => ({ playerId: participant.id, guesses: participant.guesses.map(({ word, result }) => ({ word, result: [...result] })) })) } : {}), ...(room.gameMode === 'SEQUENCIA' ? { sequenceProgress: player.sequenceProgress.map((word) => ({ guesses: word.guesses.map((guess) => ({ ...guess })), attempts: word.attempts, solved: word.solved })) } : {}), endsAt: room.endsAt,
+    guesses: player.guesses.map((g) => ({ ...g, results: g.results?.map((result) => result ? [...result] : null) })), ...(room.gameMode === 'BATTLE_ROYALE' ? { battleSpectatorPlayers: [...room.players.values()].filter((participant) => participant.id !== playerId && participant.status !== 'lost' && participant.status !== 'waiting').map((participant) => ({ playerId: participant.id, guesses: participant.guesses.map(({ word, result }) => ({ word, result: [...result] })) })) } : room.gameMode === 'MARATONA' && room.overtime ? { battleSpectatorPlayers: [...room.players.values()].filter((participant) => participant.overtimeFinalist).map((participant) => ({ playerId: participant.id, guesses: participant.guesses.map(({ word, result }) => ({ word, result: [...result] })) })) } : {}), ...(room.gameMode === 'SEQUENCIA' ? { sequenceProgress: player.sequenceProgress.map((word) => ({ guesses: word.guesses.map((guess) => ({ ...guess })), attempts: word.attempts, solved: word.solved })) } : {}), endsAt: room.endsAt,
     remainingMs: room.endsAt ? Math.max(0, room.endsAt - Date.now()) : room.gameMode === 'DUELO' ? room.dueloTurnSeconds * 1000 : room.durationMinutes * 60 * 1000, winsRanking,
     me: playerId, ...(reveal ? { solution: room.gameMode === 'SEQUENCIA' ? room.solutions.at(-1) : room.solution, ...(room.gameMode !== 'TERMO' ? { solutions: [...room.solutions] } : {}), ...(room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE' ? { battleWords: room.battleWords.map((entry) => ({ ...entry })) } : {}), ranking } : room.gameMode === 'BATTLE_ROYALE' ? { battleWords: room.battleWords.filter((entry) => entry.skipped).map((entry) => ({ ...entry })) } : room.gameMode === 'BATTLE_ROYALE_RACE' && room.countdownEndsAt != null ? { battleWords: room.battleWords.map((entry) => ({ ...entry })) } : {}),
   };
@@ -222,6 +222,30 @@ function resolveBattleRound(room: Room, timedOut = false, priorEliminations: Pla
   }
   queueBattleRound(room);
 }
+function resolveMarathonTime(room: Room): void {
+  if (room.phase !== 'playing' || room.gameMode !== 'MARATONA' || room.overtime) return;
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = undefined;
+  const ranked = [...room.players.values()].filter((player) => player.status !== 'waiting').sort((a, b) => b.wordsSolved - a.wordsSolved);
+  if (ranked.length === 0) { finish(room); return; }
+  const topScore = ranked[0].wordsSolved;
+  const topPlayers = ranked.filter((player) => player.wordsSolved === topScore);
+  const finalists = topPlayers.filter((player) => player.status === 'playing');
+  if (finalists.length >= 2) {
+    room.overtime = true;
+    room.endsAt = null;
+    for (const participant of room.players.values()) {
+      participant.overtimeFinalist = finalists.includes(participant);
+      if (!finalists.includes(participant) && participant.status !== 'waiting') participant.status = 'lost';
+    }
+    broadcast(room);
+    return;
+  }
+  const winner = finalists[0] ?? topPlayers[0];
+  winner.status = 'won';
+  for (const participant of room.players.values()) if (participant.id !== winner.id && participant.status !== 'waiting') participant.status = 'lost';
+  finish(room);
+}
 function finish(room: Room): void {
   if (room.phase !== 'playing') return;
   const finishedAt = Date.now();
@@ -233,7 +257,7 @@ function finish(room: Room): void {
   room.roundWinnerIds = [];
   const boardCount = room.gameMode === 'QUARTETO' || room.gameMode === 'QUARTETO_SEQUENCIAL' ? 4 : room.gameMode === 'DUETO' ? 2 : 1;
   const ranked = [...room.players.values()].filter((player) => player.status !== 'waiting').sort((a, b) => {
-    if (room.gameMode === 'BATTLE_ROYALE_RACE') return b.wordsSolved - a.wordsSolved || a.name.localeCompare(b.name);
+    if (room.gameMode === 'BATTLE_ROYALE_RACE' || room.gameMode === 'MARATONA') return b.wordsSolved - a.wordsSolved || a.name.localeCompare(b.name);
     if (room.gameMode === 'BATTLE_ROYALE') return (room.battlePlacements.get(a.id) ?? (a.status === 'won' ? 1 : 999)) - (room.battlePlacements.get(b.id) ?? (b.status === 'won' ? 1 : 999));
     if (room.gameMode === 'SEQUENCIA') {
       const solvedDifference = b.wordsSolved - a.wordsSolved;
@@ -253,6 +277,7 @@ function finish(room: Room): void {
   const sameRankAsLeader = (player: Player): boolean => {
     if (!leader) return false;
     if (room.gameMode === 'BATTLE_ROYALE_RACE') return player.wordsSolved === leader.wordsSolved && player.status === leader.status;
+    if (room.gameMode === 'MARATONA') return player.wordsSolved === leader.wordsSolved;
     if (room.gameMode === 'BATTLE_ROYALE') return room.battlePlacements.get(player.id) === room.battlePlacements.get(leader.id);
     if (room.gameMode === 'SEQUENCIA') {
       if (player.wordsSolved !== leader.wordsSolved) return false;
@@ -310,7 +335,7 @@ function removePlayer(socket: Socket<ClientToServerEvents, ServerToClientEvents>
 io.on('connection', (socket) => {
   socket.on('rooms:list', (callback) => callback(roomSummaries()));
   socket.on('room:create', ({ name, gameMode, durationMinutes, sequenceLength, dueloTurnSeconds, raceTimeSeconds, raceTarget }, callback) => {
-    if (gameMode !== 'BATTLE_ROYALE' && gameMode !== 'BATTLE_ROYALE_RACE' && gameMode !== 'TERMO' && gameMode !== 'DUETO' && gameMode !== 'QUARTETO' && gameMode !== 'QUARTETO_SEQUENCIAL' && gameMode !== 'SEQUENCIA' && gameMode !== 'DUELO') return callback({ error: 'Modo de jogo inválido.' });
+    if (gameMode !== 'BATTLE_ROYALE' && gameMode !== 'BATTLE_ROYALE_RACE' && gameMode !== 'MARATONA' && gameMode !== 'TERMO' && gameMode !== 'DUETO' && gameMode !== 'QUARTETO' && gameMode !== 'QUARTETO_SEQUENCIAL' && gameMode !== 'SEQUENCIA' && gameMode !== 'DUELO') return callback({ error: 'Modo de jogo inválido.' });
     if (!Number.isInteger(raceTimeSeconds ?? 60) || (raceTimeSeconds ?? 60) < 10 || (raceTimeSeconds ?? 60) > 300 || !Number.isInteger(raceTarget ?? 5) || (raceTarget ?? 5) < 2 || (raceTarget ?? 5) > 20) return callback({ error: 'Configuração da corrida inválida.' });
     if (!Number.isInteger(durationMinutes) || durationMinutes < MIN_DURATION_MINUTES || durationMinutes > MAX_DURATION_MINUTES) return callback({ error: 'A duração deve ser de 1 a 10 minutos.' });
     if (dueloTurnSeconds !== undefined && (!Number.isInteger(dueloTurnSeconds) || dueloTurnSeconds < 10 || dueloTurnSeconds > 60 || dueloTurnSeconds % 10 !== 0)) return callback({ error: 'O tempo por jogada no DUELO deve ser de 10 a 60 segundos, em intervalos de 10.' });
@@ -324,7 +349,7 @@ io.on('connection', (socket) => {
     const resumeToken = randomBytes(32).toString('base64url');
     const requestedSequenceLength = sequenceLength ?? 3;
     if (!Number.isInteger(requestedSequenceLength) || requestedSequenceLength < 2 || requestedSequenceLength > 10) return callback({ error: 'A sequência deve ter de 2 a 10 palavras.' });
-    const room: Room = { code: roomCode, hostId: playerId, solution: '', solutions: [], players: new Map(), phase: 'lobby', gameMode, durationMinutes, sequenceLength: requestedSequenceLength, dueloTurnSeconds: dueloTurnSeconds ?? 30, raceTimeSeconds: raceTimeSeconds ?? 60, raceTarget: raceTarget ?? 5, endsAt: null, battleRound: 0, battlePlacements: new Map(), battleUsedWords: new Set(), battleWords: [] };
+    const room: Room = { code: roomCode, hostId: playerId, solution: '', solutions: [], players: new Map(), phase: 'lobby', gameMode, durationMinutes, sequenceLength: requestedSequenceLength, dueloTurnSeconds: dueloTurnSeconds ?? 30, raceTimeSeconds: raceTimeSeconds ?? 60, raceTarget: raceTarget ?? 5, overtime: false, endsAt: null, battleRound: 0, battlePlacements: new Map(), battleUsedWords: new Set(), battleWords: [] };
     const player: Player = { id: playerId, resumeToken, name: name.trim().slice(0, 18) || 'Jogador', socketId: socket.id, attempts: 0, guesses: [], status: 'playing', wins: 0, returnedToLobby: false, wordsSolved: 0, wordIndex: 0, quartetoWordIndex: 0, sequenceWords: [], sequenceProgress: [] };
     room.players.set(player.id, player); rooms.set(roomCode, room); socketRoom.set(socket.id, roomCode); socket.join(roomCode);
     callback({ code: roomCode, playerId, resumeToken }); broadcast(room); broadcastRooms();
@@ -372,7 +397,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(socketRoom.get(socket.id) ?? '');
     const playerId = room && [...room.players.values()].find((player) => player.socketId === socket.id)?.id;
     if (!room || room.phase !== 'lobby' || room.hostId !== playerId) return;
-    if (gameMode !== 'BATTLE_ROYALE' && gameMode !== 'BATTLE_ROYALE_RACE' && gameMode !== 'TERMO' && gameMode !== 'DUETO' && gameMode !== 'QUARTETO' && gameMode !== 'QUARTETO_SEQUENCIAL' && gameMode !== 'SEQUENCIA' && gameMode !== 'DUELO') return socket.emit('match:error', 'Modo de jogo inválido.');
+    if (gameMode !== 'BATTLE_ROYALE' && gameMode !== 'BATTLE_ROYALE_RACE' && gameMode !== 'MARATONA' && gameMode !== 'TERMO' && gameMode !== 'DUETO' && gameMode !== 'QUARTETO' && gameMode !== 'QUARTETO_SEQUENCIAL' && gameMode !== 'SEQUENCIA' && gameMode !== 'DUELO') return socket.emit('match:error', 'Modo de jogo inválido.');
     if (gameMode === 'DUELO' && room.players.size > 2) return socket.emit('match:error', 'DUELO permite no máximo 2 jogadores. Remova jogadores da sala antes de mudar o modo.');
     if (!Number.isInteger(durationMinutes) || durationMinutes < MIN_DURATION_MINUTES || durationMinutes > MAX_DURATION_MINUTES) return socket.emit('match:error', 'A duração deve ser de 1 a 10 minutos.');
     const nextDueloTurnSeconds = dueloTurnSeconds ?? room.dueloTurnSeconds;
@@ -398,7 +423,7 @@ io.on('connection', (socket) => {
     if (room.hostId !== playerId) return socket.emit('match:error', 'Somente o anfitrião pode iniciar a partida.');
     if ((room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE') && room.players.size < 2) return socket.emit('match:error', `BATTLE ROYALE precisa de pelo menos 2 jogadores. Atualmente há ${room.players.size}.`);
     if (room.gameMode === 'DUELO' && room.players.size !== 2) return socket.emit('match:error', `DUELO precisa de exatamente 2 jogadores para começar. Atualmente há ${room.players.size}.`);
-    room.battleRound = 0; room.battlePlacements.clear(); room.battleUsedWords.clear(); room.battleWords = [];
+    room.battleRound = 0; room.battlePlacements.clear(); room.battleUsedWords.clear(); room.battleWords = []; room.overtime = false;
     room.solutions = room.gameMode === 'SEQUENCIA' ? [] : [WordService.getRandomWord()];
     const boardCount = room.gameMode === 'QUARTETO' || room.gameMode === 'QUARTETO_SEQUENCIAL' ? 4 : room.gameMode === 'DUETO' ? 2 : 1;
     while (room.gameMode !== 'SEQUENCIA' && room.solutions.length < boardCount) {
@@ -410,9 +435,10 @@ io.on('connection', (socket) => {
       player.eliminationRound = undefined;
       player.attempts = 0; player.guesses = []; player.elapsedMs = undefined; player.quartetoWordIndex = 0;
       player.battleOutOfGuesses = false;
-      player.wordsSolved = 0; player.wordIndex = 0; player.sequenceStartedAt = Date.now(); player.sequenceElapsedMs = undefined;
+      player.wordsSolved = 0; player.overtimeFinalist = false; player.wordIndex = 0; player.sequenceStartedAt = Date.now(); player.sequenceElapsedMs = undefined;
       player.sequenceWords = [];
       player.sequenceProgress = [];
+      if (room.gameMode === 'MARATONA') player.currentSolution = room.solutions[0];
       if (room.gameMode === 'SEQUENCIA') {
         while (room.solutions.length < room.sequenceLength) {
           let nextWord = WordService.getRandomWord();
@@ -436,6 +462,7 @@ io.on('connection', (socket) => {
       room.countdownEndsAt = null;
       if (room.phase !== 'playing') return;
       if (room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE') startBattleRound(room);
+      else if (room.gameMode === 'MARATONA') { room.endsAt = Date.now() + roundDurationMs; room.timer = setTimeout(() => resolveMarathonTime(room), roundDurationMs); broadcast(room); }
       else if (room.gameMode === 'DUELO' && firstDueloPlayerId) { startDueloTurn(room, firstDueloPlayerId); broadcast(room); }
       else {
         if (room.gameMode === 'SEQUENCIA') for (const player of room.players.values()) player.sequenceStartedAt = Date.now();
@@ -452,8 +479,9 @@ io.on('connection', (socket) => {
     const player = room && [...room.players.values()].find((candidate) => candidate.socketId === socket.id);
     if (!room || !player || room.phase !== 'playing' || player.status !== 'playing' || (room.countdownEndsAt ?? 0) > Date.now()) return;
     if (room.gameMode === 'DUELO' && room.dueloTurnPlayerId !== player.id) return socket.emit('match:error', 'Aguarde sua vez.');
-    if (room.endsAt! <= Date.now()) {
+    if (room.endsAt !== null && room.endsAt <= Date.now()) {
       if (room.gameMode === 'BATTLE_ROYALE') resolveBattleRound(room, true);
+      else if (room.gameMode === 'MARATONA') resolveMarathonTime(room);
       else if (room.gameMode === 'BATTLE_ROYALE_RACE') resolveRaceWord(room, true);
       else if (room.gameMode === 'DUELO') {
         const nextPlayerId = [...room.players.keys()].find((id) => id !== room.dueloTurnPlayerId);
@@ -466,6 +494,51 @@ io.on('connection', (socket) => {
     const guess = word.trim().toLocaleUpperCase('pt-BR');
     if (!WordService.isValidFormat(guess)) return socket.emit('match:error', 'A palavra precisa ter 5 letras.');
     if (!WordService.isValidGuess(guess)) return socket.emit('match:error', 'Essa palavra não está no nosso dicionário.');
+    if (room.gameMode === 'MARATONA') {
+      if (player.guesses.some((pastGuess) => WordService.normalizeWord(pastGuess.word) === WordService.normalizeWord(guess))) return socket.emit('match:error', 'Você já tentou essa palavra. Escolha outra.');
+      const solution = player.currentSolution ?? room.solutions[player.wordIndex] ?? room.solution;
+      const canonicalGuess = WordService.getCanonicalWord(guess) ?? guess;
+      player.guesses.push({ word: canonicalGuess, result: WordService.score(guess, solution), revealedWord: canonicalGuess });
+      player.attempts++;
+      if (WordService.normalizeWord(guess) === WordService.normalizeWord(solution)) {
+        player.wordsSolved++; player.wordIndex++;
+        if (room.overtime) { player.status = 'won'; player.elapsedMs = Date.now() - (room.endsAt ?? Date.now()); finish(room); return; }
+        if (room.solutions[player.wordIndex] === undefined) {
+          const used = new Set(room.solutions);
+          const nextWord = WordService.getRandomWordExcluding(used);
+          if (!nextWord) { finish(room); return; }
+          room.solutions.push(nextWord);
+        }
+        player.currentSolution = room.solutions[player.wordIndex];
+        player.guesses = []; player.attempts = 0; player.elapsedMs = undefined;
+      } else if (player.attempts >= guessLimitFor(room.gameMode)) {
+        player.status = 'lost';
+      }
+      if (room.overtime && ![...room.players.values()].some((participant) => participant.status === 'playing')) {
+        const finalists = [...room.players.values()].filter((participant) => participant.overtimeFinalist);
+        if (finalists.length > 0 && finalists.every((participant) => participant.status === 'lost')) {
+          const nextIndex = finalists[0].wordIndex + 1;
+          if (room.solutions[nextIndex] === undefined) {
+            const nextWord = WordService.getRandomWordExcluding(new Set(room.solutions));
+            if (!nextWord) { finish(room); return; }
+            room.solutions.push(nextWord);
+          }
+          for (const finalist of finalists) {
+            finalist.wordIndex = nextIndex;
+            finalist.currentSolution = room.solutions[nextIndex];
+            finalist.guesses = [];
+            finalist.attempts = 0;
+            finalist.status = 'playing';
+          }
+          broadcast(room);
+          return;
+        }
+        finish(room);
+        return;
+      }
+      broadcast(room);
+      return;
+    }
     if (room.gameMode === 'BATTLE_ROYALE' || room.gameMode === 'BATTLE_ROYALE_RACE') {
       if (player.battleOutOfGuesses) return;
       if (player.guesses.some((pastGuess) => WordService.normalizeWord(pastGuess.word) === WordService.normalizeWord(guess))) return socket.emit('match:error', 'Você já tentou essa palavra. Escolha outra.');
@@ -591,6 +664,7 @@ io.on('connection', (socket) => {
     if (room.gameMode === 'SEQUENCIA') {
       player.status = 'lost';
     } else player.status = 'lost';
+    if (room.gameMode === 'MARATONA' && room.overtime) player.overtimeFinalist = false;
     if (room.gameMode === 'BATTLE_ROYALE') {
       player.eliminationRound = room.battleRound;
       player.eliminationWord = room.solution;
@@ -600,6 +674,7 @@ io.on('connection', (socket) => {
     const activePlayers = [...room.players.values()].filter((participant) => participant.status !== 'waiting');
     if (room.gameMode === 'BATTLE_ROYALE') resolveBattleRound(room, false, [player]);
     else if (room.gameMode === 'BATTLE_ROYALE_RACE') { if (![...room.players.values()].some((participant) => participant.status === 'playing')) finish(room); }
+    else if (room.gameMode === 'MARATONA' && room.overtime) { const finalists = [...room.players.values()].filter((participant) => participant.status === 'playing'); if (finalists.length === 1) { finalists[0].status = 'won'; finish(room); } else if (finalists.length === 0) finish(room); }
     else if (activePlayers.length > 0 && activePlayers.every((participant) => participant.status !== 'playing')) finish(room);
   });
   socket.on('match:select-word', ({ wordIndex }) => {
@@ -623,7 +698,7 @@ io.on('connection', (socket) => {
       broadcast(room);
       return;
     }
-    room.phase = 'lobby'; room.endsAt = null; room.countdownEndsAt = null; room.battleRound = 0; room.battlePlacements.clear(); room.battleUsedWords.clear(); room.battleWords = []; room.solution = ''; room.solutions = []; room.dueloTurnPlayerId = undefined; room.roundWinnerId = undefined; room.roundWinnerIds = undefined;
+    room.phase = 'lobby'; room.endsAt = null; room.countdownEndsAt = null; room.overtime = false; room.battleRound = 0; room.battlePlacements.clear(); room.battleUsedWords.clear(); room.battleWords = []; room.overtime = false; room.solution = ''; room.solutions = []; room.dueloTurnPlayerId = undefined; room.roundWinnerId = undefined; room.roundWinnerIds = undefined;
     if (room.timer) clearTimeout(room.timer);
     room.timer = undefined;
     for (const participant of room.players.values()) {
