@@ -1,7 +1,7 @@
 export type TileStatus = 'correct' | 'present' | 'absent';
-export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 'SEQUENCIA' | 'DUELO' | 'BATTLE_ROYALE' | (string & {});
+export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 'SEQUENCIA' | 'DUELO' | 'BATTLE_ROYALE' | 'BATTLE_ROYALE_RACE' | (string & {});
 export interface GuessView { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord?: string }
-export interface BattleWordView { word: string; round: number; skipped: boolean }
+export interface BattleWordView { word: string; round: number; skipped: boolean; solvedBy?: string }
 export interface BattleSpectatorPlayerView { playerId: string; guesses: Array<Pick<GuessView, 'word' | 'result'>> }
 export interface PublicPlayer {
   id: string; name: string; attempts: number; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string;
@@ -10,7 +10,7 @@ export interface PublicPlayer {
 }
 export interface MatchView {
   code: string; phase: 'lobby' | 'playing' | 'finished'; players: PublicPlayer[];
-  gameMode: GameMode; durationMinutes: number; battleRound?: number; countdownEndsAt?: number | null; countdownRemainingMs?: number; sequenceLength: number; dueloTurnSeconds: number;
+  gameMode: GameMode; durationMinutes: number; battleRound?: number; countdownEndsAt?: number | null; countdownRemainingMs?: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds?: number; raceTarget?: number;
   dueloTurnPlayerId?: string;
   roundWinnerId?: string;
   roundWinnerIds?: string[];
@@ -28,9 +28,9 @@ export interface ServerToClientEvents {
 }
 export interface ClientToServerEvents {
   'rooms:list': (callback: (rooms: RoomSummary[]) => void) => void;
-  'room:create': (payload: { name: string; gameMode: GameMode; durationMinutes: number; sequenceLength?: number; dueloTurnSeconds?: number }, callback: (result: { code?: string; playerId?: string; resumeToken?: string; error?: string }) => void) => void;
+  'room:create': (payload: { name: string; gameMode: GameMode; durationMinutes: number; sequenceLength?: number; dueloTurnSeconds?: number; raceTimeSeconds?: number; raceTarget?: number }, callback: (result: { code?: string; playerId?: string; resumeToken?: string; error?: string }) => void) => void;
   'room:join': (payload: { code: string; name: string }, callback: (result: { playerId?: string; resumeToken?: string; error?: string }) => void) => void;
-  'room:update-settings': (payload: { gameMode: GameMode; durationMinutes: number; sequenceLength?: number; dueloTurnSeconds?: number }) => void;
+  'room:update-settings': (payload: { gameMode: GameMode; durationMinutes: number; sequenceLength?: number; dueloTurnSeconds?: number; raceTimeSeconds?: number; raceTarget?: number }) => void;
   'room:resume': (payload: { playerId: string; resumeToken: string }, callback: (result: { state?: MatchView; error?: string }) => void) => void;
   'match:start': () => void;
   'match:give-up': () => void;
