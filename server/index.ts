@@ -222,6 +222,14 @@ function resolveBattleRound(room: Room, timedOut = false, priorEliminations: Pla
   }
   queueBattleRound(room);
 }
+function ensureMarathonWord(room: Room, wordIndex: number): string | null {
+  while (room.solutions.length <= wordIndex) {
+    const nextWord = WordService.getRandomWordExcluding(new Set(room.solutions));
+    if (!nextWord) return null;
+    room.solutions.push(nextWord);
+  }
+  return room.solutions[wordIndex] ?? null;
+}
 function resolveMarathonTime(room: Room): void {
   if (room.phase !== 'playing' || room.gameMode !== 'MARATONA' || room.overtime) return;
   if (room.timer) clearTimeout(room.timer);
@@ -503,29 +511,30 @@ io.on('connection', (socket) => {
       if (WordService.normalizeWord(guess) === WordService.normalizeWord(solution)) {
         player.wordsSolved++; player.wordIndex++;
         if (room.overtime) { player.status = 'won'; player.elapsedMs = Date.now() - (room.endsAt ?? Date.now()); finish(room); return; }
-        if (room.solutions[player.wordIndex] === undefined) {
-          const used = new Set(room.solutions);
-          const nextWord = WordService.getRandomWordExcluding(used);
-          if (!nextWord) { finish(room); return; }
-          room.solutions.push(nextWord);
-        }
-        player.currentSolution = room.solutions[player.wordIndex];
+        const nextWord = ensureMarathonWord(room, player.wordIndex);
+        if (!nextWord) { finish(room); return; }
+        player.currentSolution = nextWord;
         player.guesses = []; player.attempts = 0; player.elapsedMs = undefined;
       } else if (player.attempts >= guessLimitFor(room.gameMode)) {
-        player.status = 'lost';
+        if (room.overtime) player.status = 'lost';
+        else {
+          player.wordIndex++;
+          const nextWord = ensureMarathonWord(room, player.wordIndex);
+          if (!nextWord) { finish(room); return; }
+          player.currentSolution = nextWord;
+          player.guesses = [];
+          player.attempts = 0;
+        }
       }
       if (room.overtime && ![...room.players.values()].some((participant) => participant.status === 'playing')) {
         const finalists = [...room.players.values()].filter((participant) => participant.overtimeFinalist);
         if (finalists.length > 0 && finalists.every((participant) => participant.status === 'lost')) {
-          const nextIndex = finalists[0].wordIndex + 1;
-          if (room.solutions[nextIndex] === undefined) {
-            const nextWord = WordService.getRandomWordExcluding(new Set(room.solutions));
-            if (!nextWord) { finish(room); return; }
-            room.solutions.push(nextWord);
-          }
+          const nextIndex = Math.max(...finalists.map((finalist) => finalist.wordIndex)) + 1;
+          const nextWord = ensureMarathonWord(room, nextIndex);
+          if (!nextWord) { finish(room); return; }
           for (const finalist of finalists) {
             finalist.wordIndex = nextIndex;
-            finalist.currentSolution = room.solutions[nextIndex];
+            finalist.currentSolution = nextWord;
             finalist.guesses = [];
             finalist.attempts = 0;
             finalist.status = 'playing';
