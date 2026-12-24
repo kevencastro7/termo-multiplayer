@@ -1,7 +1,7 @@
 export type TileStatus = 'correct' | 'present' | 'absent';
 export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 'SEQUENCIA' | 'DUELO' | 'BATTLE_ROYALE' | 'BATTLE_ROYALE_RACE' | 'MARATONA' | (string & {});
 export interface GuessView { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord?: string }
-export interface BattleWordView { word: string; round: number; skipped: boolean; solvedBy?: string }
+export interface BattleWordView { word: string; round: number; skipped: boolean; solvedBy?: string; solvedById?: string }
 export interface BattleSpectatorPlayerView { playerId: string; guesses: Array<Pick<GuessView, 'word' | 'result'>> }
 export interface PublicPlayer {
   id: string; name: string; attempts: number; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string;

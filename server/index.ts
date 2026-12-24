@@ -547,7 +547,7 @@ io.on('connection', (socket) => {
       player.attempts++;
       if (WordService.normalizeWord(guess) === WordService.normalizeWord(room.solution)) { player.status = 'won'; player.elapsedMs = Date.now() - (room.endsAt! - (room.gameMode === 'BATTLE_ROYALE_RACE' ? room.raceTimeSeconds * 1000 : room.durationMinutes * 60 * 1000)); }
       else if (player.attempts >= guessLimitFor(room.gameMode)) player.battleOutOfGuesses = true;
-      if (room.gameMode === 'BATTLE_ROYALE_RACE') { if (player.status === 'won') { const current = room.battleWords.at(-1); if (current) current.solvedBy = player.name; player.wordsSolved++; if (player.wordsSolved >= room.raceTarget) { finish(room); return; } queueBattleRound(room); return; } const raceActive = [...room.players.values()].filter((participant) => participant.status === 'playing' && !participant.battleOutOfGuesses); if (raceActive.length === 0) { const current = room.battleWords.at(-1); if (current) current.skipped = true; queueBattleRound(room, true); return; } broadcast(room); return; }
+      if (room.gameMode === 'BATTLE_ROYALE_RACE') { if (player.status === 'won') { const current = room.battleWords.at(-1); if (current) { current.solvedBy = player.name; current.solvedById = player.id; } player.wordsSolved++; if (player.wordsSolved >= room.raceTarget) { finish(room); return; } queueBattleRound(room); return; } const raceActive = [...room.players.values()].filter((participant) => participant.status === 'playing' && !participant.battleOutOfGuesses); if (raceActive.length === 0) { const current = room.battleWords.at(-1); if (current) current.skipped = true; queueBattleRound(room, true); return; } broadcast(room); return; }
       const active = [...room.players.values()].filter((participant) => participant.status !== 'lost' && participant.status !== 'waiting');
       const solved = active.filter((participant) => participant.status === 'won');
       const unsolved = active.filter((participant) => participant.status !== 'won');
@@ -645,7 +645,7 @@ io.on('connection', (socket) => {
     } else if (player.attempts >= guessLimitFor(room.gameMode)) player.status = 'lost';
     const activePlayers = [...room.players.values()].filter((p) => p.status !== 'waiting');
     if (room.gameMode === 'BATTLE_ROYALE') resolveBattleRound(room);
-    else if (room.gameMode === 'BATTLE_ROYALE_RACE') { if (player.status === 'won') { const entry = room.battleWords.at(-1); if (entry) entry.solvedBy = player.name; player.wordsSolved++; if (player.wordsSolved >= room.raceTarget) { finish(room); return; } queueBattleRound(room); return; } const active = [...room.players.values()].filter((participant) => participant.status === 'playing'); if (!active.length) { const entry = room.battleWords.at(-1); if (entry) entry.skipped = true; queueBattleRound(room, true); return; } broadcast(room); }
+    else if (room.gameMode === 'BATTLE_ROYALE_RACE') { if (player.status === 'won') { const entry = room.battleWords.at(-1); if (entry) { entry.solvedBy = player.name; entry.solvedById = player.id; } player.wordsSolved++; if (player.wordsSolved >= room.raceTarget) { finish(room); return; } queueBattleRound(room); return; } const active = [...room.players.values()].filter((participant) => participant.status === 'playing'); if (!active.length) { const entry = room.battleWords.at(-1); if (entry) entry.skipped = true; queueBattleRound(room, true); return; } broadcast(room); }
     else if (activePlayers.length > 0 && activePlayers.every((p) => p.status !== 'playing')) finish(room);
     else broadcast(room);
   });
