@@ -3,6 +3,7 @@ export type GameMode = 'TERMO' | 'DUETO' | 'QUARTETO' | 'QUARTETO_SEQUENCIAL' | 
 export interface GuessView { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord?: string }
 export interface BattleWordView { word: string; round: number; skipped: boolean; solvedBy?: string; solvedById?: string }
 export interface BattleSpectatorPlayerView { playerId: string; guesses: Array<Pick<GuessView, 'word' | 'result'>> }
+export interface MatchEmoji { id: string; playerId: string; playerName: string; emoji: string }
 export interface PublicPlayer {
   id: string; name: string; attempts: number; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string;
   isHost: boolean; rank?: number; wins: number; returnedToLobby?: boolean;
@@ -24,6 +25,7 @@ export interface ServerToClientEvents {
   'match:state': (match: MatchView) => void;
   'match:error': (message: string) => void;
   'match:notice': (message: string) => void;
+  'match:emoji': (reaction: MatchEmoji) => void;
   'rooms:state': (rooms: RoomSummary[]) => void;
 }
 export interface ClientToServerEvents {
@@ -34,6 +36,7 @@ export interface ClientToServerEvents {
   'room:resume': (payload: { playerId: string; resumeToken: string }, callback: (result: { state?: MatchView; error?: string }) => void) => void;
   'match:start': () => void;
   'match:give-up': () => void;
+  'match:emoji': (payload: { emoji: string }) => void;
   'match:select-word': (payload: { wordIndex: number }) => void;
   'room:return-lobby': () => void;
   'guess:submit': (payload: { word: string }) => void;

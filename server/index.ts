@@ -24,11 +24,12 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { 
 
 interface Guess { word: string; result: TileStatus[]; results?: Array<TileStatus[] | null>; revealedWord: string }
 interface SequenceWordState { guesses: Guess[]; attempts: number; solved: boolean }
-interface Player { id: string; name: string; socketId: string | null; resumeToken: string; disconnectTimer?: NodeJS.Timeout; attempts: number; guesses: Guess[]; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string; battleOutOfGuesses?: boolean; elapsedMs?: number; wins: number; returnedToLobby: boolean; wordsSolved: number; overtimeFinalist?: boolean; wordIndex: number; quartetoWordIndex: number; sequenceStartedAt?: number; sequenceElapsedMs?: number; currentSolution?: string; sequenceWords: string[]; sequenceProgress: SequenceWordState[] }
+interface Player { id: string; name: string; socketId: string | null; resumeToken: string; disconnectTimer?: NodeJS.Timeout; attempts: number; guesses: Guess[]; status: 'playing' | 'won' | 'lost' | 'waiting'; eliminationRound?: number; eliminationWord?: string; battleOutOfGuesses?: boolean; elapsedMs?: number; wins: number; returnedToLobby: boolean; wordsSolved: number; overtimeFinalist?: boolean; wordIndex: number; quartetoWordIndex: number; sequenceStartedAt?: number; sequenceElapsedMs?: number; currentSolution?: string; sequenceWords: string[]; sequenceProgress: SequenceWordState[]; lastEmojiAt?: number }
 interface Room { code: string; hostId: string; solution: string; solutions: string[]; players: Map<string, Player>; phase: 'lobby' | 'playing' | 'finished'; gameMode: GameMode; durationMinutes: number; sequenceLength: number; dueloTurnSeconds: number; raceTimeSeconds: number; raceTarget: number; overtime: boolean; endsAt: number | null; dueloTurnPlayerId?: string; roundWinnerId?: string; roundWinnerIds?: string[]; battleRound: number; battlePlacements: Map<string, number>; battleUsedWords: Set<string>; battleWords: BattleWordView[]; countdownEndsAt?: number | null; timer?: NodeJS.Timeout }
 const rooms = new Map<string, Room>();
 const socketRoom = new Map<string, string>();
 const RECONNECT_GRACE_MS = 2 * 60 * 1000;
+const MATCH_EMOJIS = new Set(['😀', '😂', '😍', '🎉', '👏', '🔥', '💯', '😮', '😢', '🤔', '😎', '🙌', '💀']);
 function roomSummaries(): RoomSummary[] {
   return [...rooms.values()].map((room) => ({ code: room.code, playerCount: room.players.size, capacity: room.gameMode === 'DUELO' ? 2 : 12, phase: room.phase, gameMode: room.gameMode, durationMinutes: room.durationMinutes }));
 }
@@ -481,6 +482,15 @@ io.on('connection', (socket) => {
     }, 3000);
     broadcast(room);
     broadcastRooms();
+  });
+  socket.on('match:emoji', ({ emoji }) => {
+    const room = rooms.get(socketRoom.get(socket.id) ?? '');
+    const player = room && [...room.players.values()].find((candidate) => candidate.socketId === socket.id);
+    if (!room || !player || room.phase !== 'playing' || !MATCH_EMOJIS.has(emoji)) return;
+    const now = Date.now();
+    if (now - (player.lastEmojiAt ?? 0) < 650) return;
+    player.lastEmojiAt = now;
+    io.to(room.code).emit('match:emoji', { id: randomUUID(), playerId: player.id, playerName: player.name, emoji });
   });
   socket.on('guess:submit', ({ word }) => {
     const room = rooms.get(socketRoom.get(socket.id) ?? '');

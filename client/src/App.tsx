@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import type { ClientToServerEvents, GameMode, MatchView, RoomSummary, ServerToClientEvents, TileStatus } from '../../shared/types';
+import type { ClientToServerEvents, GameMode, MatchEmoji, MatchView, RoomSummary, ServerToClientEvents, TileStatus } from '../../shared/types';
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 const LETTER_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 const KEY_RANK: Record<TileStatus, number> = { absent: 1, present: 2, correct: 3 };
+const EMOJI_POSITION_KEY = 'termo-emoji-button-position';
+const EMOJI_USAGE_KEY = 'termo-emoji-usage';
+const REACTION_EMOJIS = [
+  { emoji: '😀', label: 'Feliz' }, { emoji: '😂', label: 'Rindo' }, { emoji: '😍', label: 'Adorei' },
+  { emoji: '🎉', label: 'Comemoração' }, { emoji: '👏', label: 'Palmas' }, { emoji: '🔥', label: 'Fogo' },
+  { emoji: '💯', label: 'Perfeito' }, { emoji: '😮', label: 'Surpreso' }, { emoji: '😢', label: 'Triste' },
+  { emoji: '🤔', label: 'Pensando' }, { emoji: '😎', label: 'Confiante' }, { emoji: '🙌', label: 'Uhuu' },
+  { emoji: '💀', label: 'Morri' },
+];
 const SESSION_KEY = 'termo-room-session';
 interface RoomSession { playerId: string; resumeToken: string; code: string }
+interface EmojiButtonPosition { left: number; top: number }
 
 function readRoomSession(): RoomSession | null {
   try {
@@ -53,6 +63,26 @@ export function App() {
   }, []);
   const [remaining, setRemaining] = useState(180);
   const [battleCountdown, setBattleCountdown] = useState(0);
+  const [roomEmojis, setRoomEmojis] = useState<MatchEmoji[]>([]);
+  const [emojiTrayOpen, setEmojiTrayOpen] = useState(false);
+  const [emojiButtonPosition, setEmojiButtonPosition] = useState<EmojiButtonPosition | null>(() => {
+    try {
+      const saved = localStorage.getItem(EMOJI_POSITION_KEY);
+      const position = saved ? JSON.parse(saved) as Partial<EmojiButtonPosition> : null;
+      return position && Number.isFinite(position.left) && Number.isFinite(position.top) ? { left: position.left!, top: position.top! } : null;
+    } catch { return null; }
+  });
+  const [emojiUsage, setEmojiUsage] = useState<Record<string, number>>(() => {
+    try {
+      const saved = localStorage.getItem(EMOJI_USAGE_KEY);
+      const stored = saved ? JSON.parse(saved) as Record<string, unknown> : {};
+      const allowed = new Set(REACTION_EMOJIS.map(({ emoji }) => emoji));
+      return Object.fromEntries(Object.entries(stored).filter(([emoji, count]) => allowed.has(emoji) && typeof count === 'number' && Number.isFinite(count) && count > 0));
+    } catch { return {}; }
+  });
+  const emojiDragRef = useRef<{ pointerId: number; startX: number; startY: number; left: number; top: number; moved: boolean } | null>(null);
+  const emojiDidDragRef = useRef(false);
+  const reactionTimersRef = useRef<Map<string, number>>(new Map());
   const [, setWatchingBattle] = useState(false);
   const [spectatorPlayerId, setSpectatorPlayerId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -139,6 +169,14 @@ export function App() {
     };
     const onRoomsState = (availableRooms: RoomSummary[]) => setRooms(availableRooms);
     const onError = (message: string) => showNotice(message);
+    const onEmoji = (reaction: MatchEmoji) => {
+      setRoomEmojis((current) => [...current.filter((entry) => entry.id !== reaction.id), reaction].slice(-6));
+      const timeout = window.setTimeout(() => {
+        setRoomEmojis((current) => current.filter((entry) => entry.id !== reaction.id));
+        reactionTimersRef.current.delete(reaction.id);
+      }, 2600);
+      reactionTimersRef.current.set(reaction.id, timeout);
+    };
     const resumeRoom = () => {
       const session = sessionRef.current;
       if (!session || !socket.connected || resumeInFlight.current) return;
@@ -199,7 +237,7 @@ export function App() {
     };
     const onConnectError = () => { setConnected(false); };
     const requestRooms = () => { if (socket.connected) socket.emit('rooms:list', setRooms); };
-    socket.on('match:state', onState); socket.on('match:error', onGuessRejected); socket.on('match:notice', onError); socket.on('rooms:state', onRoomsState);
+    socket.on('match:state', onState); socket.on('match:error', onGuessRejected); socket.on('match:notice', onError); socket.on('match:emoji', onEmoji); socket.on('rooms:state', onRoomsState);
     socket.on('connect', requestRooms);
     const onVisibility = () => { if (document.visibilityState === 'visible' && !socket.connected) socket.connect(); else if (document.visibilityState === 'visible') resumeRoom(); };
     socket.on('connect', onConnect); socket.on('disconnect', onDisconnect); socket.on('connect_error', onConnectError);
@@ -207,7 +245,7 @@ export function App() {
     setConnected(socket.connected);
     if (socket.connected) { resumeRoom(); requestRooms(); }
     else socket.connect();
-    return () => { document.removeEventListener('visibilitychange', onVisibility); if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current); socket.off('rooms:state', onRoomsState); socket.off('connect', requestRooms); socket.off('match:state', onState); socket.off('match:error', onGuessRejected); socket.off('match:notice', onError); socket.off('connect', onConnect); socket.off('disconnect', onDisconnect); socket.off('connect_error', onConnectError); socket.disconnect(); };
+    return () => { document.removeEventListener('visibilitychange', onVisibility); if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current); socket.off('rooms:state', onRoomsState); socket.off('connect', requestRooms); socket.off('match:state', onState); socket.off('match:error', onGuessRejected); socket.off('match:notice', onError); socket.off('match:emoji', onEmoji); for (const timeout of reactionTimersRef.current.values()) window.clearTimeout(timeout); reactionTimersRef.current.clear(); socket.off('connect', onConnect); socket.off('disconnect', onDisconnect); socket.off('connect_error', onConnectError); socket.disconnect(); };
   }, [clearNotice, showNotice, socket]);
 
   useEffect(() => {
@@ -324,6 +362,30 @@ export function App() {
   const submitGuessRef = useRef(submitGuess);
   submitGuessRef.current = submitGuess;
 
+  const startEmojiButtonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    emojiDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, moved: false };
+    setEmojiButtonPosition({ left: rect.left, top: rect.top });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveEmojiButton = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = emojiDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.startX; const deltaY = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 5) return;
+    drag.moved = true; emojiDidDragRef.current = true;
+    const left = Math.max(4, Math.min(window.innerWidth - 44, drag.left + deltaX));
+    const top = Math.max(4, Math.min(window.innerHeight - 44, drag.top + deltaY));
+    setEmojiButtonPosition({ left, top });
+  };
+  const finishEmojiButtonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = emojiDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.moved) { const rect = event.currentTarget.getBoundingClientRect(); const position = { left: rect.left, top: rect.top }; setEmojiButtonPosition(position); try { localStorage.setItem(EMOJI_POSITION_KEY, JSON.stringify(position)); } catch { /* Storage may be unavailable in private browsing. */ } }
+    emojiDragRef.current = null;
+  };
+  const sendEmoji = (emoji: string) => { socket.emit('match:emoji', { emoji }); const updated = { ...emojiUsage, [emoji]: (emojiUsage[emoji] ?? 0) + 1 }; setEmojiUsage(updated); try { localStorage.setItem(EMOJI_USAGE_KEY, JSON.stringify(updated)); } catch { /* Storage may be unavailable in private browsing. */ } setEmojiTrayOpen(false); };
+
   const selectSequenceWord = (wordIndex: number) => {
     if (!match || !me || wordIndex < 0 || wordIndex >= match.sequenceLength) return;
     setDraft(''); draftRef.current = ''; setActiveTile(0);
@@ -405,6 +467,7 @@ export function App() {
   }, [boardCount, match?.gameMode, match?.guesses, quartetoActiveBoard, solvedBoards.join(',')]);
 
   const formattedTime = match?.gameMode === 'MARATONA' && match.overtime ? 'PRORROGAÇÃO' : match?.gameMode === 'DUELO' ? `0:${String(remaining).padStart(2, '0')}` : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+  const orderedReactionEmojis = [...REACTION_EMOJIS].sort((a, b) => (emojiUsage[b.emoji] ?? 0) - (emojiUsage[a.emoji] ?? 0));
   const playerNameColor = (name?: string, playerId?: string) => { const roster = match?.winsRanking.length ? match.winsRanking : match?.players ?? []; const index = roster.findIndex((player) => playerId ? player.id === playerId : player.name === name); const hue = ((Math.max(0, index) * 137.508 + 17) % 360).toFixed(1); return `hsl(${hue} 66% ${theme === 'dark' ? '72%' : '36%'})`; };
   const finished = match?.phase === 'finished';
 
@@ -487,7 +550,9 @@ export function App() {
   const canNavigateSequence = match.gameMode === 'SEQUENCIA' && match.phase === 'playing' && !waitingNextRound && (canPlay || me?.status === 'won' || me?.status === 'lost');
   const canGuess = canPlay && dueloMyTurn && (match.gameMode !== 'SEQUENCIA' || (!selectedWordState?.solved && (selectedWordState?.attempts ?? 0) < guessLimit));
     return <main className="game-page"><header className="topbar game-topbar"><div className="brand brand-button" aria-label="TERMO"><span className="brand-mark">T</span><span>TERMO<span className="brand-dot">.</span></span></div><div className={`timer ${remaining <= 30 ? 'timer-urgent' : ''}`}><span>◷</span>{formattedTime}</div><div className="topbar-actions">{themeToggle}{canPlay && <button type="button" className="quiet-button give-up-button" onClick={() => { if (window.confirm('Tem certeza de que deseja desistir desta partida?')) { setDraft(''); socket.emit('match:give-up'); } }}>Desistir</button>}</div></header>
-    <div className={`game-layout ${finished ? 'game-layout-finished' : ''}`}><section className="board-column"><div className="match-heading"><span className="live-dot"/> SALA <b>{match.code}</b><span className="heading-sep">·</span> <span>{match.players.length} jogadores</span></div>
+    <div className={`game-layout ${finished ? 'game-layout-finished' : ''}`}><section className="board-column game-board-column"><div className="match-heading"><span className="live-dot"/> SALA <b>{match.code}</b><span className="heading-sep">·</span> <span>{match.players.length} jogadores</span></div>
+      {match.phase === 'playing' && <div className={`emoji-reaction-control ${emojiButtonPosition ? 'is-floating' : ''} ${emojiButtonPosition && emojiButtonPosition.left > window.innerWidth - 290 ? 'tray-opens-left' : ''} ${emojiButtonPosition && emojiButtonPosition.top > window.innerHeight - 210 ? 'tray-opens-up' : ''}`} style={emojiButtonPosition ? { left: emojiButtonPosition.left, top: emojiButtonPosition.top } : undefined}><button type="button" className="emoji-reaction-toggle" aria-label="Abrir reações; arraste para mover" aria-expanded={emojiTrayOpen} aria-controls="emoji-reaction-tray" onPointerDown={startEmojiButtonDrag} onPointerMove={moveEmojiButton} onPointerUp={finishEmojiButtonDrag} onPointerCancel={finishEmojiButtonDrag} onClick={() => { if (emojiDidDragRef.current) { emojiDidDragRef.current = false; return; } setEmojiTrayOpen((open) => !open); }}>☺<span>＋</span></button>{emojiTrayOpen && <div className="emoji-reaction-tray" id="emoji-reaction-tray" role="group" aria-label="Escolha uma reação"><button type="button" className="emoji-tray-close" aria-label="Fechar reações" onClick={() => setEmojiTrayOpen(false)}>×</button><div className="emoji-tray-grid">{orderedReactionEmojis.map(({ emoji, label }) => <button type="button" key={emoji} aria-label={label} title={label} onClick={() => sendEmoji(emoji)}>{emoji}</button>)}</div></div>}</div>}
+      {roomEmojis.length > 0 && <div className="room-emoji-feed" aria-live="polite" aria-label="Reações da sala">{roomEmojis.map((reaction) => <div className="room-emoji-bubble" key={reaction.id}><span className="room-emoji-icon" aria-hidden="true">{reaction.emoji}</span><span>{reaction.playerName}</span></div>)}</div>}
       <div className={`boards ${boardCount === 2 ? 'boards-dueto' : boardCount === 4 ? 'boards-quarteto' : ''} ${sequentialQuarteto ? 'boards-quarteto-sequential' : ''}`}>{Array.from({ length: boardCount }, (_, boardIndex) => {
         const boardRevealed = !sequentialQuarteto || boardIndex < quartetoRevealedBoards || finished;
         return <section className={`board-column ${solvedBoards[boardIndex] ? 'board-solved' : ''} ${!boardRevealed ? 'board-concealed' : ''}`} key={boardIndex}>
